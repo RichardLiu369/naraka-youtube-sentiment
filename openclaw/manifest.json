@@ -1,0 +1,230 @@
+{
+  "$schema": "openclaw-manifest-v1",
+  "project": "naraka-youtube-sentiment-weekly",
+  "version": "0.1.0",
+  "description": "永劫无间 YouTube 舆情周报自动化 · OpenClaw Agent 套件(独立于 Discord 版)",
+  "taxonomy_skill": "skills/naraka-youtube-taxonomy.md",
+  "tool_binding": "src/naraka_youtube_sentiment/openclaw_bridge.py::OpenClawBridge",
+  "tool_registry": "src/naraka_youtube_sentiment/openclaw_bridge.py::TOOL_REGISTRY",
+  "default_models": {
+    "content_understanding": "claude-sonnet-4-6",
+    "topic_aggregation": "claude-sonnet-4-6",
+    "weekly_report": "claude-opus-4-8",
+    "crisis_detection": "claude-opus-4-8"
+  },
+  "agents": [
+    {
+      "name": "naraka-youtube-content-understanding",
+      "soul": "agents/01-content-understanding.SOUL.md",
+      "model": "claude-sonnet-4-6",
+      "temperature": 0.2,
+      "stage": "understand",
+      "mode": "dual_video_and_comment",
+      "tools": [
+        "fetch_pending_videos",
+        "fetch_pending_comments",
+        "save_video_labels",
+        "save_comment_labels",
+        "mark_for_review"
+      ],
+      "skills": ["naraka-youtube-taxonomy"],
+      "pipeline_command": "naraka-youtube understand"
+    },
+    {
+      "name": "naraka-youtube-topic-aggregation",
+      "soul": "agents/02-topic-aggregation.SOUL.md",
+      "model": "claude-sonnet-4-6",
+      "temperature": 0.3,
+      "stage": "aggregate",
+      "tools": [
+        "fetch_cluster",
+        "fetch_existing_topics",
+        "save_topic",
+        "merge_into_existing",
+        "link_cross_platform"
+      ],
+      "skills": ["naraka-youtube-taxonomy"],
+      "pipeline_command": "naraka-youtube aggregate"
+    },
+    {
+      "name": "naraka-youtube-weekly-report",
+      "soul": "agents/03-weekly-report.SOUL.md",
+      "model": "claude-opus-4-8",
+      "temperature": 0.4,
+      "stage": "report",
+      "tools": [
+        "fetch_week_data",
+        "fetch_last_week_snapshot",
+        "write_report"
+      ],
+      "skills": ["naraka-youtube-taxonomy"],
+      "pipeline_command": "naraka-youtube report"
+    },
+    {
+      "name": "naraka-youtube-crisis-detection",
+      "soul": "agents/04-crisis-detection.SOUL.md",
+      "model": "claude-opus-4-8",
+      "temperature": 0.2,
+      "stage": "crisis",
+      "tools": [
+        "fetch_window_signals",
+        "fetch_recent_alerts",
+        "fetch_discord_alerts",
+        "emit_alert",
+        "update_existing_alert"
+      ],
+      "skills": ["naraka-youtube-taxonomy"],
+      "pipeline_command": "naraka-youtube crisis"
+    }
+  ],
+  "tools": [
+    {
+      "name": "fetch_pending_videos",
+      "agent": "#1",
+      "binding": "OpenClawBridge.fetch_pending_videos",
+      "params": {"batch_size": "int=15"},
+      "description": "拉取一批待标注视频(默认 15 条/批,字幕长易超 token)"
+    },
+    {
+      "name": "fetch_pending_comments",
+      "agent": "#1",
+      "binding": "OpenClawBridge.fetch_pending_comments",
+      "params": {"batch_size": "int=40", "video_id": "str=None"},
+      "description": "拉取一批待标注评论(默认 40 条/批;可选 video_id 过滤)"
+    },
+    {
+      "name": "save_video_labels",
+      "agent": "#1",
+      "binding": "OpenClawBridge.save_video_labels",
+      "params": {"labels": "list[dict]"},
+      "description": "持久化视频级标注(JSON 数组,与输入等长同序,video_id 必须一一对应)"
+    },
+    {
+      "name": "save_comment_labels",
+      "agent": "#1",
+      "binding": "OpenClawBridge.save_comment_labels",
+      "params": {"labels": "list[dict]"},
+      "description": "持久化评论级标注(JSON 数组,video_id 必须原样回填用于跨层关联)"
+    },
+    {
+      "name": "mark_for_review",
+      "agent": "#1",
+      "binding": "OpenClawBridge.mark_for_review",
+      "params": {"record_type": "str", "record_id": "str"},
+      "description": "对低置信/高危视频或评论标记人工复核(record_type ∈ {video, comment})"
+    },
+    {
+      "name": "fetch_cluster",
+      "agent": "#2",
+      "binding": "OpenClawBridge.fetch_cluster",
+      "params": {"index": "int=0"},
+      "description": "拉取一个候选议题簇(视频级+评论级标注)"
+    },
+    {
+      "name": "fetch_existing_topics",
+      "agent": "#2",
+      "binding": "OpenClawBridge.fetch_existing_topics",
+      "params": {"weeks_back": "int=4"},
+      "description": "拉取已有议题列表(用于跨批/跨周去重)"
+    },
+    {
+      "name": "save_topic",
+      "agent": "#2",
+      "binding": "OpenClawBridge.save_topic",
+      "params": {"topic": "dict", "week_label": "str=None"},
+      "description": "持久化新议题"
+    },
+    {
+      "name": "merge_into_existing",
+      "agent": "#2",
+      "binding": "OpenClawBridge.merge_into_existing",
+      "params": {"topic_id": "str", "source": "dict"},
+      "description": "合并到已有议题"
+    },
+    {
+      "name": "link_cross_platform",
+      "agent": "#2",
+      "binding": "OpenClawBridge.link_cross_platform",
+      "params": {"youtube_topic_id": "str", "discord_topic_id": "str", "link_type": "str", "note": "str=None"},
+      "description": "关联到 Discord 已知议题"
+    },
+    {
+      "name": "fetch_week_data",
+      "agent": "#3",
+      "binding": "OpenClawBridge.fetch_week_data",
+      "params": {"week_label": "str"},
+      "description": "拉取本周完整数据(议题/顶部视频/KOL/官方内容/跨平台关联)"
+    },
+    {
+      "name": "fetch_last_week_snapshot",
+      "agent": "#3",
+      "binding": "OpenClawBridge.fetch_last_week_snapshot",
+      "params": {"week_label": "str"},
+      "description": "拉取上周数据快照(用于环比)"
+    },
+    {
+      "name": "write_report",
+      "agent": "#3",
+      "binding": "OpenClawBridge.write_report",
+      "params": {"markdown": "str", "week_label": "str=None"},
+      "description": "持久化 Markdown 周报到 output/ 目录"
+    },
+    {
+      "name": "fetch_window_signals",
+      "agent": "#4",
+      "binding": "OpenClawBridge.fetch_window_signals",
+      "params": {"window_end": "datetime=None", "window_minutes": "int=30"},
+      "description": "拉取一个时间窗口的候选危机信号(视频+评论,工程侧初筛过 severity=high)"
+    },
+    {
+      "name": "fetch_recent_alerts",
+      "agent": "#4",
+      "binding": "OpenClawBridge.fetch_recent_alerts",
+      "params": {"hours_back": "int=24"},
+      "description": "拉取近 24 小时已发告警(用于去重)"
+    },
+    {
+      "name": "fetch_discord_alerts",
+      "agent": "#4",
+      "binding": "OpenClawBridge.fetch_discord_alerts",
+      "params": {"hours_back": "int=24"},
+      "description": "拉取 Discord 端同期活跃告警(用于跨平台升级)"
+    },
+    {
+      "name": "emit_alert",
+      "agent": "#4",
+      "binding": "OpenClawBridge.emit_alert",
+      "params": {"alert": "dict"},
+      "description": "发送新告警"
+    },
+    {
+      "name": "update_existing_alert",
+      "agent": "#4",
+      "binding": "OpenClawBridge.update_existing_alert",
+      "params": {"alert_id": "str", "new_evidence": "dict", "note": "str=None"},
+      "description": "更新已有告警(新增证据)"
+    }
+  ],
+  "platform_specific_extensions": {
+    "vs_discord_version": {
+      "shared": [
+        "四维度分类体系口径",
+        "severity 标准",
+        "危机分级 P0/P1/P2/P3 标准",
+        "周报基础骨架(议题/情感分布/代表原声/趋势)",
+        "人在回路 + needs_review 机制"
+      ],
+      "youtube_only": [
+        "channel_type (official/kol/ugc)",
+        "video_stance (5 枚举)",
+        "kol_position (3 枚举)",
+        "video_topic (短字符串)",
+        "engagement_signal (high/medium/low)",
+        "layer_consistency (aligned/diverged/mixed)",
+        "Agent#1 双模式 (视频级 + 评论级)",
+        "Agent#4 双触发源 (video + comments + kol_statement + official_statement)",
+        "cross_platform_link 跨平台关联字段"
+      ]
+    }
+  }
+}
